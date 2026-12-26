@@ -164,8 +164,8 @@ diff -ru MacAssistant-master/Sources MacAssistant-macOS12/Sources
 
 | 任务 | 镜像 | 干什么 |
 | --- | --- | --- |
-| `intel` | `macos-15-intel` | `build_app.sh release native` 构建 x86_64 包 → 校验 `LSMinimumSystemVersion`/`LC_BUILD_VERSION` → 上传 `MacAssistant-macOS12-intel.zip` |
-| `universal` | `macos-15-intel` | `build_app.sh release universal` 交叉编译 x86_64+arm64 → 上传 `MacAssistant-macOS12-universal.zip` |
+| `intel` | `macos-15-intel` | `build_app.sh release native` 构建 x86_64 包 → 校验 `LSMinimumSystemVersion`/`LC_BUILD_VERSION` → 校验资源 bundle 完整性 → 8 秒启动冒烟测试 → 出 zip / tar.gz / dmg 三份 |
+| `universal` | `macos-15-intel` | `build_app.sh release universal` 交叉编译 x86_64+arm64 → 同样校验 → 出 zip / tar.gz / dmg 三份 |
 
 > `universal` 任务本来写在 `macos-15`（arm64 托管机）上，但实测这个账号上 `macos-15` 排队满 15 分钟就被取消（两次都是 901 秒），所以改成在 Intel 机器上交叉编译。`swift build --arch x86_64 --arch arm64` 在 Intel 主机上完全可用，产物照样是 universal。
 
@@ -192,3 +192,72 @@ error: 'xxx' is only available in macOS 13.0 or newer
 **不能验证**：Swift 5.7 编译器本身。GitHub 的 `macos-12`（Xcode 14.1/14.2）镜像 2024-12 退役、`macos-13` 2025-12 退役，现存最旧镜像是 `macos-15`，自带 Xcode 16.x / Swift 6.x。所以「CI 全绿」等价于「在 Swift 6 编译器 + 12.0 部署目标下能过」，不等于「Xcode 14.2 一定能过」。剩下的差异只可能来自 5.9+ 新语法（已全部清掉）；`swift-tools-version: 5.7` 让 Swift 6 编译器也以 Swift 5 语言模式运行，不会因严格并发检查误报。
 
 顺便说一句：CI 里 `#if compiler(>=6.2)` 的 macOS 26 玻璃效果分支会被真正编译一遍，等于多验证了一块代码；运行时仍受 `#available` 保护，装在 12 上不会走到。
+
+---
+
+## 九、第二轮实战：`Bundle.module` 崩溃与修复（2026-12-26 晚）
+
+### 崩溃日志说明的事
+
+macOS 12.7.6、MacBookPro15,2 上运行交付的包，报：
+
+```
+EXC_BAD_INSTRUCTION
+RootView.init → AppIconManager.init → AppIconOption.loadImage
+  → AppIconOption.resourceURL → static NSBundle.module (closure #1)
+  → Swift runtime _assertionFailure
+"unable to find bundle named MacAssistant_MacAssistant"
+```
+
+这不是 macOS 12 特有的问题，而是 `Bundle.module` 的设计：SwiftPM 为每个 target 生成一份 `resource_bundle_accessor.swift`，用一串候选路径找 `<Package>_<Target>.bundle`，**一个都找不到就 `fatalError`**。而本项目的 `.app` 是 `build_app.sh` 手搓的，资源 bundle 被搬到 `Contents/Resources/` 下；一旦某个环节（第三方解压工具丢嵌套目录、App Translocation、只拷了部分文件）让那两个目录缺失，App 就是「双击必崩」，且崩在启动第一帧，用户什么信息都看不到。
+
+### 修复：换成宽容解析器（`Sources/MacAssistantKit/Core/ResourceBundle.swift`）
+
+```swift
+public final class MAResourceBundle {
+    public static let shared = MAResourceBundle()
+    public func resolve(bundleName: String) -> Bundle   // 带缓存
+}
+public extension Bundle {
+    static var maAppResources: Bundle   // 解析 MacAssistant_MacAssistant
+    static var maKitResources: Bundle   // 解析 MacAssistant_MacAssistantKit
+}
+```
+
+查找顺序（任一命中即返回）：
+
+1. `Bundle.main.resourceURL/<name>.bundle`
+2. `Bundle.main.bundleURL/<name>.bundle`
+3. `Bundle.main.bundleURL/Contents/<name>.bundle`、`…/Contents/Resources/<name>.bundle`、`…/Contents/MacOS/<name>.bundle`
+4. 可执行文件同级、`../`、`../Resources`、`../../Resources`（裸 SwiftPM 运行形态）
+5. `Bundle(for: token).resourceURL` / `bundleURL`（dtrace/dylib 注入形态）
+6. 以上精确名都落空 → 扫这些根目录下所有 `*.bundle`，取名字以 `_MacAssistant.bundle` / `_MacAssistantKit.bundle` 结尾的
+7. 再落空 → 向下浅挖最多 4 层找同名 `.bundle`
+8. **仍然没有 → 返回 `Bundle.main`**（`.lproj` 就在 `Contents/Resources` 下，界面文字照常；只有自定义图标缺失）——**永不 `fatalError`**
+
+替换点共 10 处（全部走 `Bundle.maAppResources` / `Bundle.maKitResources`）：
+
+| 文件 | 用途 |
+| --- | --- |
+| `MacAssistant/Views/Localization.swift`（2 个 `L()`） | App 层字符串表 |
+| `MacAssistantKit/Core/Localization.swift`（`MALocalizedString` 的 1 处调用 + 2 个 `L()`） | Kit 层字符串表 |
+| `MacAssistant/Views/AppIconPicker.swift`（2 处） | `AppIcon.png`、`AppIcons/<raw>.png` |
+| `MacAssistantKit/Features/DesktopIconPresets.swift`（4 处） | `AIIcons/`、`CuteIcons/`、`FolderCostumes/` |
+| `MacAssistantKit/Features/AppCloneService.swift`（1 处） | `CloneSupport/*.m` |
+| `MacAssistantKit/Features/JailbreakDependencyRewriter.swift`（1 处） | `libsubstrate.dylib` |
+
+全树 `grep 'Bundle\.module'` 现在只剩注释。
+
+### 打包侧同时加固
+
+- CI 现在每个任务产出 **zip / tar.gz / dmg** 三份。zip 仍是老习惯，但第三方解压工具可能丢嵌套 `.bundle`；`.dmg`（`hdiutil create -format UDZO`）和 `.tar.gz`（`tar -czf`，保留 `100755` 权限）是完整还原的。
+- 新增 **bundle 完整性校验**步骤：两个 `.bundle` 必须存在且文件数 > 0，`AppIcon.png` 与 `AppIcons/` 必须能在 `.bundle` 内找到（兼容 SwiftPM 的扁平布局与 `Contents/Resources` 布局两种）。
+- 新增 **8 秒冒烟测试**：直接跑 `Contents/MacOS/MacAssistant`，进程活过 8 秒算过，并 grep 日志里有没有 `unable to find bundle`。
+- `一键放行并打开.command` 重写：支持 dmg/tar.gz/zip/已解压 App 四种来源 → 复制到 `~/Applications`（摆脱 App Translocation）→ `xattr -cr` → 仅在 `codesign --verify` 失败时 ad-hoc 重签 → **自检两个 bundle 的文件数** → `open` → 等 6 秒 `pgrep` 验活 → 崩了自动找 `~/Library/Logs/DiagnosticReports/MacAssistant-*.ips` 并打印 `exception/termination/reason` 等关键行。
+
+### 这一轮的 CI 结果
+
+| 轮次 | 结果 |
+| --- | --- |
+| 第 4 次（`971eb20`） | 代码改动编译通过；我新加的 bundle 校验脚本自己写错了路径假设（该项目 intel 产物里 `.bundle` 是 SwiftPM 扁平布局，`AppIcon.png` 直接在 `.bundle` 根；universal 产物却是 `Contents/Resources` 布局），校验步 `exit 1`，打包步被跳过 |
+| 第 5 次（`c493d8e`） | 校验改成「按名 find」兼容两种布局 → `intel` 任务全绿：构建 / 最低版本 / bundle 完整性 / 8 秒冒烟 / 三格式打包 / 上传全部 success |
