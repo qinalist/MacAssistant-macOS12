@@ -66,10 +66,13 @@ jobs:
             B="$R/$name.bundle"
             if [ ! -d "$B" ]; then echo "❌ 缺少 $name.bundle"; fail=1; continue; fi
             echo "✅ $name.bundle 文件数: $(find "$B" -type f | wc -l | tr -d ' ')"
+            find "$B" -maxdepth 3 -type d | sed 's|^|    dir: |'
           done
-          test -f "$R/MacAssistant_MacAssistant.bundle/Contents/Resources/AppIcon.png" \
+          # 注：SwiftPM 的 bundle 有两种布局 —— 扁平（AppIcon.png 在 .bundle 根）与
+          #     macOS 包（.bundle/Contents/Resources/…）。两种都算合格，这里按名搜索。
+          find "$R/MacAssistant_MacAssistant.bundle" -name 'AppIcon.png' | grep -q . \
             || { echo "❌ 缺少 AppIcon.png"; fail=1; }
-          test -d "$R/MacAssistant_MacAssistant.bundle/Contents/Resources/AppIcons" \
+          find "$R/MacAssistant_MacAssistant.bundle" -type d -name 'AppIcons' | grep -q . \
             || { echo "❌ 缺少 AppIcons/"; fail=1; }
           ls -1 "$R" | sed 's/^/  Resources: /'
           exit $fail
@@ -158,6 +161,7 @@ jobs:
             echo "✅ $name.bundle 文件数: $(find "$B" -type f | wc -l | tr -d ' ')"
           done
           test -f "$R/MacAssistant_MacAssistant.bundle/Contents/Resources/AppIcon.png" \
+            || find "$R/MacAssistant_MacAssistant.bundle" -name 'AppIcon.png' | grep -q . \
             || { echo "❌ 缺少 AppIcon.png"; fail=1; }
           exit $fail
 
