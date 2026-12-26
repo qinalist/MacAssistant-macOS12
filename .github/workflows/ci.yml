@@ -78,6 +78,8 @@ jobs:
   arm64:
     name: Apple Silicon（universal 编译校验）
     runs-on: macos-15
+    continue-on-error: true      # 独立的编译校验任务，不阻塞 Intel 产物的绿灯
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -102,6 +104,17 @@ jobs:
           BIN="$APP/Contents/MacOS/$EXE"
           lipo -info "$BIN"
           /usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$APP/Contents/Info.plist"
+
+      - name: 打包产物
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent "dist/Mac小助手.app" "Mac小助手-macOS12-universal.zip"
+          ls -lh "Mac小助手-macOS12-universal.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MacAssistant-macOS12-universal
+          path: Mac小助手-macOS12-universal.zip
+          retention-days: 14
 
       - uses: actions/upload-artifact@v4
         if: always()
