@@ -1107,10 +1107,9 @@ private struct FinderQRCodeCard: View {
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: 6) {
-            TextField(L("rightclick.qr.placeholder"), text: $text, axis: .vertical)
+            MAMultilineTextField(placeholder: L("rightclick.qr.placeholder"), text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5))
-                .lineLimit(2...4)
                 .focused($editorFocused)
             HStack {
                 Spacer(minLength: 0)

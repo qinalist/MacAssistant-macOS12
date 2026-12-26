@@ -1432,7 +1432,7 @@ struct DiskSunburstView: View {
                     }
                 }
                 .contentShape(Rectangle())
-                .onContinuousHover(coordinateSpace: .local) { phase in
+                .maContinuousHover { phase in
                     switch phase {
                     case .active(let pt):
                         updateHover(at: pt, center: center, innerR: innerR, midR: midR, outerR: outerR, built: built)
@@ -1443,8 +1443,11 @@ struct DiskSunburstView: View {
                     }
                 }
                 .gesture(
-                    SpatialTapGesture(coordinateSpace: .local)
+                    // SpatialTapGesture 是 13.0+，这里用零距离 DragGesture 等价替代：没有位移才算点击。
+                    DragGesture(minimumDistance: 0, coordinateSpace: .local)
                         .onEnded { value in
+                            let travel = hypot(value.translation.width, value.translation.height)
+                            guard travel <= 4 else { return }
                             handleTap(at: value.location, center: center, innerR: innerR, midR: midR, outerR: outerR, built: built)
                         }
                 )

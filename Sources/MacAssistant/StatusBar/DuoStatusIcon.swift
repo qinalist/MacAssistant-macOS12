@@ -129,11 +129,14 @@ enum DuoStatusIcon {
         let side = rect.width * (60 / Art.canvas)
         let weight = NSImage.SymbolConfiguration(pointSize: max(8, side), weight: .bold)
         let hierarchical = NSImage.SymbolConfiguration(hierarchicalColor: color)
-        guard let image = NSImage(
-            systemSymbolName: name,
-            variableValue: variable,
-            accessibilityDescription: nil
-        )?.withSymbolConfiguration(weight.applying(hierarchical)),
+        // 可变符号（variableValue）是 13.0+；12 上退回静态符号，几何中心仍按实测墨水计算。
+        let symbol: NSImage?
+        if #available(macOS 13.0, *) {
+            symbol = NSImage(systemSymbolName: name, variableValue: variable, accessibilityDescription: nil)
+        } else {
+            symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+        }
+        guard let image = symbol?.withSymbolConfiguration(weight.applying(hierarchical)),
               image.size.width > 0, image.size.height > 0 else { return }
         image.isTemplate = false
 

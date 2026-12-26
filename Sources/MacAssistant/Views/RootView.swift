@@ -29,7 +29,7 @@ struct RootView: View {
     @AppStorage("MacAssistant.sidebarWidth") private var storedSidebarWidth: Double = 228
     @State private var dragStartSidebarWidth: CGFloat?
     @SwiftUI.Environment(\.colorScheme) private var colorScheme
-    @SwiftUI.Environment(\.openWindow) private var openWindow
+    // 注：`@Environment(\.openWindow)` 是 macOS 13.0+，改用 MAMainWindowOpenerInstaller 兼容两层系统。
     @SwiftUI.Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -229,11 +229,8 @@ struct RootView: View {
         }
         .environment(\.sceneBackdrop, scene)
         .preferredColorScheme(preferredScheme)
+        .background { MAMainWindowOpenerInstaller() }
         .onAppear {
-            let opener = openWindow
-            DuoStatusBarController.shared.openMainWindow = {
-                opener(id: "main")
-            }
             pullDuoDestination()
             pullFinderRightClickHandoff()
         }

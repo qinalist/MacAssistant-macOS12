@@ -19,6 +19,7 @@
 //
 
 import SwiftUI
+import AppKit
 
 // MARK: - 环境值：把 MAGrid 的间距传给内部的 MAGridRow
 
@@ -195,5 +196,203 @@ struct MAUsageBar: View {
         .frame(height: 6)
         .accessibilityElement()
         .accessibilityValue(Text("\(Int((clamped * 100).rounded()))%"))
+    }
+}
+
+// MARK: - onContinuousHover 的等价实现（本方法在 macOS 13/14 才有）
+
+/// 与 SwiftUI `HoverPhase` 同名同形，调用处的 `switch phase { case .active(let p) … }` 不用改。
+enum MAHoverPhase {
+    case active(CGPoint)
+    case ended
+}
+
+/// 用 `NSTrackingArea` 报告鼠标位置（左上角为原点的本地坐标，和 SwiftUI `.local` 一致）。
+private struct MAHoverTracking: NSViewRepresentable {
+    var onPhase: (MAHoverPhase) -> Void
+
+    func makeNSView(context: Context) -> MAHoverTrackingView {
+        let view = MAHoverTrackingView()
+        view.onPhase = onPhase
+        return view
+    }
+
+    func updateNSView(_ nsView: MAHoverTrackingView, context: Context) {
+        nsView.onPhase = onPhase
+    }
+}
+
+private final class MAHoverTrackingView: NSView {
+    var onPhase: ((MAHoverPhase) -> Void)?
+    private var trackingAreaRef: NSTrackingArea?
+
+    /// 不参与命中测试，点击/拖拽仍然交给 SwiftUI 的视图。
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.acceptsMouseMovedEvents = true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { report(event) }
+    override func mouseMoved(with event: NSEvent) { report(event) }
+    override func mouseExited(with event: NSEvent) { onPhase?(.ended) }
+
+    private func report(_ event: NSEvent) {
+        let local = convert(event.locationInWindow, from: nil)
+        onPhase?(.active(CGPoint(x: local.x, y: bounds.height - local.y)))
+    }
+}
+
+extension View {
+    /// `.onContinuousHover(coordinateSpace: .local) { … }` 的 macOS 12 版本。
+    func maContinuousHover(_ action: @escaping (MAHoverPhase) -> Void) -> some View {
+        overlay(MAHoverTracking(onPhase: action))
+    }
+}
+
+// MARK: - Image(systemName:variableValue:) 的等价实现（13.0+）
+
+/// `variableValue`（可变 SF Symbol）是 13.0 才有的初始化器，12 上退回同名静态符号。
+struct MAVariableSymbol: View {
+    let name: String
+    let value: Double
+
+    var body: some View {
+        if #available(macOS 13.0, *) {
+            Image(systemName: name, variableValue: value)
+        } else {
+            Image(systemName: name)
+        }
+    }
+}
+
+// MARK: - TextField(axis:) + lineLimit(2...4) 的等价实现（13.0+）
+
+/// 多行输入框。13+ 用 `TextField(axis: .vertical)`，12 用透明 `NSTextView` 桥接。
+struct MAMultilineTextField: View {
+    let placeholder: String
+    @Binding var text: String
+
+    var body: some View {
+        if #available(macOS 13.0, *) {
+            TextField(placeholder, text: $text, axis: .vertical)
+                .lineLimit(2...4)
+        } else {
+            ZStack(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text(placeholder)
+                        .foregroundStyle(Color.secondary)
+                        .padding(.top, 2)
+                        .padding(.leading, 1)
+                        .allowsHitTesting(false)
+                }
+                MAPlainTextEditor(text: $text)
+            }
+            .frame(minHeight: 48)
+        }
+    }
+}
+
+private struct MAPlainTextEditor: NSViewRepresentable {
+    @Binding var text: String
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var text: Binding<String>
+
+        init(text: Binding<String>) {
+            self.text = text
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard let view = notification.object as? NSTextView else { return }
+            if text.wrappedValue != view.string { text.wrappedValue = view.string }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSTextView.scrollableTextView()
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        if let textView = scroll.documentView as? NSTextView {
+            textView.delegate = context.coordinator
+            textView.isRichText = false
+            textView.drawsBackground = false
+            textView.font = NSFont.systemFont(ofSize: 12.5)
+            textView.textColor = NSColor.labelColor
+            textView.textContainerInset = NSSize(width: 0, height: 2)
+            textView.autoresizingMask = [.width]
+            textView.isVerticallyResizable = true
+            textView.isHorizontallyResizable = false
+            textView.textContainer?.widthTracksTextView = true
+            textView.textContainer?.lineFragmentPadding = 0
+            textView.string = text
+        }
+        return scroll
+    }
+
+    func updateNSView(_ nsView: NSScrollView, context: Context) {
+        guard let textView = nsView.documentView as? NSTextView else { return }
+        if textView.string != text { textView.string = text }
+    }
+}
+
+// MARK: - openWindow（13.0+）的等价实现
+
+/// macOS 12 上没有 `@Environment(\.openWindow)`，菜单栏「打开主窗口」改为直接激活已有窗口；
+/// 窗口已被关掉时触发 AppKit 标准的新建窗口动作。
+enum MAMainWindow {
+    static func reveal() {
+        NSApp.activate(ignoringOtherApps: true)
+        if let window = NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        NSApp.sendAction(Selector(("newWindowForTab:")), to: nil, from: nil)
+    }
+}
+
+/// 把 `openWindow(id:)` 或 12 上的替代实现装进 `DuoStatusBarController.openMainWindow`。
+struct MAMainWindowOpenerInstaller: View {
+    var body: some View {
+        Group {
+            if #available(macOS 13.0, *) {
+                MAOpenWindowInstaller13()
+            } else {
+                Color.clear.onAppear {
+                    DuoStatusBarController.shared.openMainWindow = { MAMainWindow.reveal() }
+                }
+            }
+        }
+        .frame(width: 0, height: 0)
+    }
+}
+
+@available(macOS 13.0, *)
+private struct MAOpenWindowInstaller13: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Color.clear.onAppear {
+            DuoStatusBarController.shared.openMainWindow = { openWindow(id: "main") }
+        }
     }
 }

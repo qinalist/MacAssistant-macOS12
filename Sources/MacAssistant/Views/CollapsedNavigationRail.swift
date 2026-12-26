@@ -103,7 +103,7 @@ struct CollapsedNavigationRail: View {
                     }
                 }
         )
-        .onContinuousHover(coordinateSpace: .local) { phase in
+        .maContinuousHover { phase in
             switch phase {
             case .active(let location):
                 let next = CollapsedRailLayout.nearestIndex(forY: location.y, centers: rowCenters)

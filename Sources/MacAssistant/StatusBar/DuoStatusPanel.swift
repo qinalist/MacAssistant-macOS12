@@ -718,7 +718,7 @@ struct DuoStatusDetail: View {
                 .foregroundStyle(.primary)
                 .lineLimit(1)
             Spacer(minLength: 8)
-            Image(systemName: "wifi", variableValue: Double(max(0, min(3, hotspot.bars))) / 3)
+            MAVariableSymbol(name: "wifi", value: Double(max(0, min(3, hotspot.bars))) / 3)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.secondary)
                 .accessibilityLabel(L("duo.wifi.connected", hotspot.bars))
@@ -811,7 +811,7 @@ struct DuoStatusDetail: View {
                 .padding(.leading, DuoRowMetrics.iconBox + 8)
             }
         }
-        .onContinuousHover { phase in
+        .maContinuousHover { phase in
             setHover(phase, hovering: $bluetoothHovering)
         }
     }
@@ -903,7 +903,7 @@ struct DuoStatusDetail: View {
                 }
             }
         }
-        .onContinuousHover { phase in
+        .maContinuousHover { phase in
             setHover(phase, hovering: $awakeHovering)
         }
     }
@@ -915,14 +915,12 @@ struct DuoStatusDetail: View {
         }
     }
 
-    private func setHover(_ phase: HoverPhase, hovering: Binding<Bool>) {
+    private func setHover(_ phase: MAHoverPhase, hovering: Binding<Bool>) {
         let next: Bool
         switch phase {
         case .active:
             next = true
         case .ended:
-            next = false
-        @unknown default:
             next = false
         }
         if hovering.wrappedValue != next {
