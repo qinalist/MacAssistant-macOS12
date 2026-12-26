@@ -366,7 +366,7 @@ enum MAMainWindow {
             window.makeKeyAndOrderFront(nil)
             return
         }
-        NSApp.sendAction(Selector(("newWindowForTab:")), to: nil, from: nil)
+        _ = NSApp.sendAction(Selector(("newWindowForTab:")), to: nil, from: nil)
     }
 }
 
