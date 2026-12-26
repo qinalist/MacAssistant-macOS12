@@ -75,11 +75,13 @@ jobs:
           path: build.log
           if-no-files-found: ignore
 
-  arm64:
-    name: Apple Silicon（universal 编译校验）
-    runs-on: macos-15
+  universal:
+    name: Universal 交叉编译（x86_64 + arm64）
+    # 注：macos-15（arm64 托管机）在这个账号上排队 15 分钟就被取消，因此改在 Intel 机器上
+    #     用 `swift build --arch x86_64 --arch arm64` 交叉编译，产物同样是 universal。
+    runs-on: macos-15-intel
     continue-on-error: true      # 独立的编译校验任务，不阻塞 Intel 产物的绿灯
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
