@@ -21,7 +21,7 @@ public enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
     /// 除「跟随系统」外一律用语言自身的写法，避免用户误切到看不懂的语言后找不回来。
     public var displayName: String {
         switch self {
-        case .system: return MALocalizedString("language.system", bundle: .module)
+        case .system: return MALocalizedString("language.system", bundle: .maKitResources)
         case .simplifiedChinese: return "简体中文"
         case .traditionalChinese: return "繁體中文"
         case .english: return "English"
@@ -183,9 +183,9 @@ private final class LocalizationEngine: @unchecked Sendable {
 }
 
 func L(_ key: String, _ arguments: CVarArg...) -> String {
-    MALocalizedString(key, arguments: arguments, bundle: .module)
+    MALocalizedString(key, arguments: arguments, bundle: .maKitResources)
 }
 
 func L(_ key: String, arguments: [CVarArg]) -> String {
-    MALocalizedString(key, arguments: arguments, bundle: .module)
+    MALocalizedString(key, arguments: arguments, bundle: .maKitResources)
 }

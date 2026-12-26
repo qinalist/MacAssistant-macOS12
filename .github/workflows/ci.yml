@@ -57,15 +57,55 @@ jobs:
           echo "--- LC_BUILD_VERSION / LC_VERSION_MIN_MACOSX ---"
           otool -l "$BIN" | grep -A5 -E "LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX" || true
 
-      - name: 打包产物
+      - name: 校验资源 bundle 完整性
         run: |
-          ditto -c -k --sequesterRsrc --keepParent "dist/Mac小助手.app" "Mac小助手-macOS12-intel.zip"
-          ls -lh "Mac小助手-macOS12-intel.zip"
+          APP="dist/Mac小助手.app"
+          R="$APP/Contents/Resources"
+          fail=0
+          for name in MacAssistant_MacAssistant MacAssistant_MacAssistantKit; do
+            B="$R/$name.bundle"
+            if [ ! -d "$B" ]; then echo "❌ 缺少 $name.bundle"; fail=1; continue; fi
+            echo "✅ $name.bundle 文件数: $(find "$B" -type f | wc -l | tr -d ' ')"
+          done
+          test -f "$R/MacAssistant_MacAssistant.bundle/Contents/Resources/AppIcon.png" \
+            || { echo "❌ 缺少 AppIcon.png"; fail=1; }
+          test -d "$R/MacAssistant_MacAssistant.bundle/Contents/Resources/AppIcons" \
+            || { echo "❌ 缺少 AppIcons/"; fail=1; }
+          ls -1 "$R" | sed 's/^/  Resources: /'
+          exit $fail
+
+      - name: 冒烟测试（直接运行 8 秒，确认不再因资源 bundle 崩溃）
+        continue-on-error: true
+        run: |
+          APP="dist/Mac小助手.app"
+          EXE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Contents/Info.plist")
+          "$APP/Contents/MacOS/$EXE" > /tmp/run.log 2>&1 &
+          PID=$!
+          sleep 8
+          if kill -0 $PID 2>/dev/null; then
+            echo "✅ 进程运行 8 秒未退出"
+            kill $PID 2>/dev/null || true
+          else
+            echo "⚠️ 进程提前退出（可能是无 GUI 会话导致，仅供参考）"
+            tail -40 /tmp/run.log || true
+          fi
+          grep -i "unable to find bundle" /tmp/run.log && echo "❌ 仍在找不到资源 bundle" || true
+
+      - name: 打包产物（zip + tar.gz + dmg）
+        run: |
+          APP="dist/Mac小助手.app"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "Mac小助手-macOS12-intel.zip"
+          tar -czf "Mac小助手-macOS12-intel.tar.gz" -C dist "Mac小助手.app"
+          hdiutil create -volname "Mac小助手" -srcfolder "$APP" -ov -format UDZO "Mac小助手-macOS12-intel.dmg"
+          ls -lh Mac小助手-macOS12-intel.*
 
       - uses: actions/upload-artifact@v4
         with:
           name: MacAssistant-macOS12-intel
-          path: Mac小助手-macOS12-intel.zip
+          path: |
+            Mac小助手-macOS12-intel.zip
+            Mac小助手-macOS12-intel.tar.gz
+            Mac小助手-macOS12-intel.dmg
           retention-days: 14
 
       - uses: actions/upload-artifact@v4
@@ -107,15 +147,35 @@ jobs:
           lipo -info "$BIN"
           /usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$APP/Contents/Info.plist"
 
-      - name: 打包产物
+      - name: 校验资源 bundle 完整性
         run: |
-          ditto -c -k --sequesterRsrc --keepParent "dist/Mac小助手.app" "Mac小助手-macOS12-universal.zip"
-          ls -lh "Mac小助手-macOS12-universal.zip"
+          APP="dist/Mac小助手.app"
+          R="$APP/Contents/Resources"
+          fail=0
+          for name in MacAssistant_MacAssistant MacAssistant_MacAssistantKit; do
+            B="$R/$name.bundle"
+            if [ ! -d "$B" ]; then echo "❌ 缺少 $name.bundle"; fail=1; continue; fi
+            echo "✅ $name.bundle 文件数: $(find "$B" -type f | wc -l | tr -d ' ')"
+          done
+          test -f "$R/MacAssistant_MacAssistant.bundle/Contents/Resources/AppIcon.png" \
+            || { echo "❌ 缺少 AppIcon.png"; fail=1; }
+          exit $fail
+
+      - name: 打包产物（zip + tar.gz + dmg）
+        run: |
+          APP="dist/Mac小助手.app"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "Mac小助手-macOS12-universal.zip"
+          tar -czf "Mac小助手-macOS12-universal.tar.gz" -C dist "Mac小助手.app"
+          hdiutil create -volname "Mac小助手" -srcfolder "$APP" -ov -format UDZO "Mac小助手-macOS12-universal.dmg"
+          ls -lh Mac小助手-macOS12-universal.*
 
       - uses: actions/upload-artifact@v4
         with:
           name: MacAssistant-macOS12-universal
-          path: Mac小助手-macOS12-universal.zip
+          path: |
+            Mac小助手-macOS12-universal.zip
+            Mac小助手-macOS12-universal.tar.gz
+            Mac小助手-macOS12-universal.dmg
           retention-days: 14
 
       - uses: actions/upload-artifact@v4

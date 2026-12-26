@@ -1003,7 +1003,7 @@ public enum AppCloneService {
         if FileManager.default.fileExists(atPath: output.path) {
             return output
         }
-        guard let source = Bundle.module.url(forResource: sourceName, withExtension: "m", subdirectory: "CloneSupport") else {
+        guard let source = Bundle.maKitResources.url(forResource: sourceName, withExtension: "m", subdirectory: "CloneSupport") else {
             throw AppCloneError.helperBuildFailed(L("appclone.error.missingSource", sourceName))
         }
         guard ExternalTool.clang.isAvailable else {

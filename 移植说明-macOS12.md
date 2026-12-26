@@ -128,11 +128,9 @@ chmod +x build_app.sh 构建-macOS12.command   # zip 解压后没有执行位，
 
 ## 六、已知风险（提前说明，避免误判为"移植失败"）
 
-1. **`Resources/libsubstrate.dylib` 的最低系统版本未核验**。它是预编译二进制，如果它的 `LC_BUILD_VERSION.minos` ≥ 13，那么在 12 上把 tweak 注入别的 App 时会加载失败（App 本体启动不受影响，因为它是被注入目标加载的）。在 12 上可用
-   `otool -l Resources/libsubstrate.dylib | grep -A3 LC_BUILD_VERSION`
-   自查；若 `minos` 高于 12.0，需要一个 12 能用的 substrate/ellekit 版本替换。
+1. ~~**`Resources/libsubstrate.dylib` 的最低系统版本未核验**~~ → **已核验（2026-12-26）**：它是 **iOS 用的 fat 二进制**（armv7 `minos=iOS 2.0`、arm64 `minos=iOS 7.0`），根本没有 macOS 切片，只在注入 iOS 场景使用，主进程不会 dlopen，因此不构成 12 上的新增失败点。
 2. **未做真机回归**。逻辑层没动，但 SwiftUI 的布局在 12 上的表现只能靠实际打开看。
-3. **CI（`.github/workflows/ci.yml`）没改**，仍跑 `macos-14`。它验证的是官方分支的构建方式，不代表本移植版在 12 上能过。
+3. **CI（`.github/workflows/ci.yml`）已重写**为 `intel` + `universal` 两个任务，全部在 `macos-15-intel` 上跑，并且已经实际编过（见第八节）。原任务用的 `macos-14` 镜像已于 2026-11-02 退役。
 
 ---
 
@@ -166,10 +164,20 @@ diff -ru MacAssistant-master/Sources MacAssistant-macOS12/Sources
 
 | 任务 | 镜像 | 干什么 |
 | --- | --- | --- |
-| `intel` | `macos-15-intel` | 构建 x86_64 包 → 校验 `LSMinimumSystemVersion`/`LC_BUILD_VERSION` → 上传 `MacAssistant-macOS12-intel.zip` |
-| `arm64` | `macos-15` | 构建 universal 包，验证 arm64 这一路也能过 |
+| `intel` | `macos-15-intel` | `build_app.sh release native` 构建 x86_64 包 → 校验 `LSMinimumSystemVersion`/`LC_BUILD_VERSION` → 上传 `MacAssistant-macOS12-intel.zip` |
+| `universal` | `macos-15-intel` | `build_app.sh release universal` 交叉编译 x86_64+arm64 → 上传 `MacAssistant-macOS12-universal.zip` |
 
-构建用 `MA_ADHOC=1 ./build_app.sh release native`：跳过本机自签证书那一步（CI 上没意义，还会拖慢），直接 ad-hoc 签名。
+> `universal` 任务本来写在 `macos-15`（arm64 托管机）上，但实测这个账号上 `macos-15` 排队满 15 分钟就被取消（两次都是 901 秒），所以改成在 Intel 机器上交叉编译。`swift build --arch x86_64 --arch arm64` 在 Intel 主机上完全可用，产物照样是 universal。
+
+构建用 `MA_ADHOC=1`：跳过本机自签证书那一步（CI 上没意义，还会拖慢），直接 ad-hoc 签名。
+
+### 实际跑出来的结果（2026-12-26）
+
+| 轮次 | 结果 |
+| --- | --- |
+| 第一次 | 12 个 `'xxx' is only available in macOS 13.0/14.0 or newer` 错误，分布在 `DuoStatusIcon` / `DuoStatusPanel` / `FinderRightClickPanels` / `CollapsedNavigationRail` / `DiskSpaceVisuals` / `RootView` |
+| 第二次 | 这 6 个文件修完，CI 全绿，`intel` 任务 739 秒编完并出包 |
+| 第三次 | `universal` 交叉编译也绿，产物 `Mac小助手.app` 主可执行、FinderSync.appex、clone helper 三者的两个切片 `minos` 均为 `12.0.0` |
 
 ### 它能验证什么、不能验证什么（重要，别误读结果）
 

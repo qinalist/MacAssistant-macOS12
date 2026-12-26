@@ -39,7 +39,7 @@ public enum JailbreakDependencyRewriter {
     }
 
     public static func bundledStubURL() -> URL? {
-        Bundle.module.url(forResource: "libsubstrate", withExtension: "dylib")
+        Bundle.maKitResources.url(forResource: "libsubstrate", withExtension: "dylib")
     }
 
     public static func hasNativeCydiaSubstrateFramework(in app: URL) -> Bool {

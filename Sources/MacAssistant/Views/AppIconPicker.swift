@@ -30,9 +30,9 @@ enum AppIconOption: String, CaseIterable, Identifiable {
     var resourceURL: URL? {
         switch self {
         case .classic:
-            return Bundle.module.url(forResource: "AppIcon", withExtension: "png")
+            return Bundle.maAppResources.url(forResource: "AppIcon", withExtension: "png")
         default:
-            return Bundle.module.url(forResource: rawValue, withExtension: "png", subdirectory: "AppIcons")
+            return Bundle.maAppResources.url(forResource: rawValue, withExtension: "png", subdirectory: "AppIcons")
         }
     }
 }
