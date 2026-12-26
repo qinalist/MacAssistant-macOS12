@@ -1,0 +1,111 @@
+name: macOS 12 兼容构建
+
+# 说明：
+#   1. GitHub 的 macos-12 / macos-13 托管镜像已分别于 2024-12 和 2025-12 退役，
+#      现在能用的最旧镜像是 macos-15 / macos-15-intel，自带 Xcode 16.x（Swift 6.x）。
+#      装不了 Xcode 14.2，所以这里**不能**复刻 Swift 5.7 编译器。
+#   2. 但部署目标（MACOSX_DEPLOYMENT_TARGET=12.0）由 build_app.sh 写死为 12.0，
+#      所以「用到了 macOS 13+ 才有的 API」会被编译器直接判为
+#      "'xxx' is only available in macOS 13.0 or newer" —— 这正是本次移植最需要验证的部分。
+#   3. Intel 任务产出的 x86_64 包可以直接丢到 macOS 12 的 Intel Mac 上跑。
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  intel:
+    name: Intel x86_64（产物可直接在 macOS 12 Intel 上跑）
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 环境信息
+        run: |
+          sw_vers
+          echo "---"
+          xcodebuild -version || true
+          echo "---"
+          swift --version
+          echo "SDK: $(xcrun --sdk macosx --show-sdk-version)"
+          echo "arch: $(uname -m)"
+
+      - name: 构建（ad-hoc 签名，跳过本机证书）
+        env:
+          MA_ADHOC: "1"
+        run: |
+          set -o pipefail
+          chmod +x build_app.sh
+          ./build_app.sh release native 2>&1 | tee build.log
+
+      - name: 校验产物的最低系统版本
+        run: |
+          APP="dist/Mac小助手.app"
+          test -d "$APP" || { echo "❌ 没有产出 $APP"; exit 1; }
+          EXE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Contents/Info.plist")
+          BIN="$APP/Contents/MacOS/$EXE"
+          echo "可执行文件: $BIN"
+          lipo -info "$BIN"
+          echo "--- LSMinimumSystemVersion ---"
+          /usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$APP/Contents/Info.plist"
+          echo "--- LC_BUILD_VERSION / LC_VERSION_MIN_MACOSX ---"
+          otool -l "$BIN" | grep -A5 -E "LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX" || true
+
+      - name: 打包产物
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent "dist/Mac小助手.app" "Mac小助手-macOS12-intel.zip"
+          ls -lh "Mac小助手-macOS12-intel.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MacAssistant-macOS12-intel
+          path: Mac小助手-macOS12-intel.zip
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-log-intel
+          path: build.log
+          if-no-files-found: ignore
+
+  arm64:
+    name: Apple Silicon（universal 编译校验）
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 环境信息
+        run: |
+          sw_vers
+          xcodebuild -version || true
+          swift --version
+
+      - name: 构建（ad-hoc 签名）
+        env:
+          MA_ADHOC: "1"
+        run: |
+          set -o pipefail
+          chmod +x build_app.sh
+          ./build_app.sh release universal 2>&1 | tee build.log
+
+      - name: 校验产物
+        run: |
+          APP="dist/Mac小助手.app"
+          EXE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Contents/Info.plist")
+          BIN="$APP/Contents/MacOS/$EXE"
+          lipo -info "$BIN"
+          /usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$APP/Contents/Info.plist"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-log-arm64
+          path: build.log
+          if-no-files-found: ignore
