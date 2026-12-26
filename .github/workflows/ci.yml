@@ -94,12 +94,17 @@ jobs:
           fi
           grep -i "unable to find bundle" /tmp/run.log && echo "❌ 仍在找不到资源 bundle" || true
 
-      - name: 打包产物（zip + tar.gz + dmg）
+      - name: 打包产物（zip + tar.gz + dmg，内置 install.command）
         run: |
           APP="dist/Mac小助手.app"
-          ditto -c -k --sequesterRsrc --keepParent "$APP" "Mac小助手-macOS12-intel.zip"
-          tar -czf "Mac小助手-macOS12-intel.tar.gz" -C dist "Mac小助手.app"
-          hdiutil create -volname "Mac小助手" -srcfolder "$APP" -ov -format UDZO "Mac小助手-macOS12-intel.dmg"
+          PKG="$RUNNER_TEMP/pkg"
+          rm -rf "$PKG"; mkdir -p "$PKG"
+          cp -R "$APP" "$PKG/"
+          cp install.command "$PKG/install.command"
+          chmod +x "$PKG/install.command"
+          ditto -c -k --sequesterRsrc "$PKG" "Mac小助手-macOS12-intel.zip"
+          tar -czf "Mac小助手-macOS12-intel.tar.gz" -C "$PKG" "Mac小助手.app" install.command
+          hdiutil create -volname "Mac小助手" -srcfolder "$PKG" -ov -format UDZO "Mac小助手-macOS12-intel.dmg"
           ls -lh Mac小助手-macOS12-intel.*
 
       - uses: actions/upload-artifact@v4
@@ -165,12 +170,17 @@ jobs:
             || { echo "❌ 缺少 AppIcon.png"; fail=1; }
           exit $fail
 
-      - name: 打包产物（zip + tar.gz + dmg）
+      - name: 打包产物（zip + tar.gz + dmg，内置 install.command）
         run: |
           APP="dist/Mac小助手.app"
-          ditto -c -k --sequesterRsrc --keepParent "$APP" "Mac小助手-macOS12-universal.zip"
-          tar -czf "Mac小助手-macOS12-universal.tar.gz" -C dist "Mac小助手.app"
-          hdiutil create -volname "Mac小助手" -srcfolder "$APP" -ov -format UDZO "Mac小助手-macOS12-universal.dmg"
+          PKG="$RUNNER_TEMP/pkg"
+          rm -rf "$PKG"; mkdir -p "$PKG"
+          cp -R "$APP" "$PKG/"
+          cp install.command "$PKG/install.command"
+          chmod +x "$PKG/install.command"
+          ditto -c -k --sequesterRsrc "$PKG" "Mac小助手-macOS12-universal.zip"
+          tar -czf "Mac小助手-macOS12-universal.tar.gz" -C "$PKG" "Mac小助手.app" install.command
+          hdiutil create -volname "Mac小助手" -srcfolder "$PKG" -ov -format UDZO "Mac小助手-macOS12-universal.dmg"
           ls -lh Mac小助手-macOS12-universal.*
 
       - uses: actions/upload-artifact@v4
